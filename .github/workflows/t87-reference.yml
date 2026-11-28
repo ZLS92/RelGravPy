@@ -2,13 +2,13 @@ name: Independent Tamura T87 reference (optional)
 on:
   push:
     paths:
-      - 'relgravpy/earth_tides_t87.py'
+      - 'relgravpy/et_tools.py'
       - 'relgravpy/data/tamurahw.dat'
       - 'tests/reference_t87_vs_eterna.py'
       - '.github/workflows/t87-reference.yml'
   pull_request:
     paths:
-      - 'relgravpy/earth_tides_t87.py'
+      - 'relgravpy/et_tools.py'
       - 'relgravpy/data/tamurahw.dat'
       - 'tests/reference_t87_vs_eterna.py'
       - '.github/workflows/t87-reference.yml'

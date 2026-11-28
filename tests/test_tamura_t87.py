@@ -2,8 +2,8 @@
 from datetime import datetime, timezone, timedelta
 import numpy as np
 import pytest
-from relgravpy.earth_tides_t87 import earth_tides_tsoft
-from relgravpy.earth_tides_t87 import _catalogue, _legendre, _terrestrial_minus_utc
+from relgravpy.et_tools import tamura87
+from relgravpy.et_tools import _catalogue, _legendre, _terrestrial_minus_utc
 
 
 def test_catalogue_complete():
@@ -29,8 +29,8 @@ def test_utc_leap_seconds():
 
 def test_single_and_range():
     at = "2026-10-21T00:00:00"
-    one = earth_tides_tsoft(45.5,10.2,150,DateTime=at)
-    times, result = earth_tides_tsoft(
+    one = tamura87(45.5,10.2,150,DateTime=at)
+    times, result = tamura87(
         45.5,10.2,150,start=at,end="2026-10-21T23:00:00",step=3600)
     assert len(times) == result.size == 24
     assert result[0] == pytest.approx(one, abs=1e-10)
@@ -41,30 +41,30 @@ def test_single_and_range():
 
 def test_units_and_correction():
     kwargs = dict(lat=45.5,lon=10.2,z=150,DateTime="2026-10-21T12:00:00")
-    nm = earth_tides_tsoft(**kwargs,unit="nm/s2")
-    micro = earth_tides_tsoft(**kwargs,unit="uGal")
-    milli = earth_tides_tsoft(**kwargs,unit="mGal")
+    nm = tamura87(**kwargs,unit="nm/s2")
+    micro = tamura87(**kwargs,unit="uGal")
+    milli = tamura87(**kwargs,unit="mGal")
     assert nm == pytest.approx(10*micro,rel=1e-12)
     assert micro == pytest.approx(1000*milli,rel=1e-12)
-    assert earth_tides_tsoft(**kwargs,correction=True)==pytest.approx(-milli)
+    assert tamura87(**kwargs,correction=True)==pytest.approx(-milli)
 
 
 def test_wavegroup_identity_and_factor():
     kwargs = dict(lat=45.5,lon=10.2,z=150,DateTime="2026-10-21T12:00:00")
-    ungrouped=earth_tides_tsoft(**kwargs,delta=1.16)
-    grouped=earth_tides_tsoft(**kwargs,wavegroups=[[0.,10.,1.16,0.]])
+    ungrouped=tamura87(**kwargs,delta=1.16)
+    grouped=tamura87(**kwargs,wavegroups=[[0.,10.,1.16,0.]])
     assert grouped == pytest.approx(ungrouped,abs=1e-10)
-    rigid=earth_tides_tsoft(**kwargs,delta=1.0)
+    rigid=tamura87(**kwargs,delta=1.0)
     assert ungrouped == pytest.approx(1.16*rigid,abs=1e-10)
 
 
 def test_utc_timezone_and_vectorization():
     utc=datetime(2026,10,21,10,tzinfo=timezone.utc)
     local=datetime(2026,10,21,12,tzinfo=timezone(timedelta(hours=2)))
-    a=earth_tides_tsoft(45.5,10.2,150,DateTime=utc)
-    b=earth_tides_tsoft(45.5,10.2,150,DateTime=local)
+    a=tamura87(45.5,10.2,150,DateTime=utc)
+    b=tamura87(45.5,10.2,150,DateTime=local)
     assert a==pytest.approx(b,abs=1e-12)
-    many=earth_tides_tsoft([45.5,46.0],[10.2,11.0],150,DateTime=[utc,utc])
+    many=tamura87([45.5,46.0],[10.2,11.0],150,DateTime=[utc,utc])
     assert many.shape==(2,)
     assert many[0] == pytest.approx(a,abs=1e-12)
 
@@ -77,21 +77,21 @@ def test_utc_timezone_and_vectorization():
 ])
 def test_reject_invalid(kwargs):
     with pytest.raises(ValueError):
-        earth_tides_tsoft(45.5,10.2,0,**kwargs)
+        tamura87(45.5,10.2,0,**kwargs)
 
 
-def test_tsoft_manual_wdd_preset():
+def test_manual_wdd_preset():
     kwargs=dict(lat=50.6092,lon=6.0067,z=100,DateTime="2017-01-01T12:00:00")
-    tide=earth_tides_tsoft(**kwargs,wavegroups="tsoft_wdd",unit="uGal")
+    tide=tamura87(**kwargs,wavegroups="wdd",unit="uGal")
     assert np.isfinite(tide)
     assert abs(tide)<500
     with pytest.raises(ValueError):
-        earth_tides_tsoft(**kwargs,wavegroups="invalid-preset")
+        tamura87(**kwargs,wavegroups="invalid-preset")
 
 
 def test_wdd_preset_includes_k1(monkeypatch):
     """Regression: major K1 band must not be discarded by the WDD preset."""
-    import relgravpy.earth_tides_t87 as t87
+    import relgravpy.et_tools as t87
 
     args, degree, coefficients = t87._catalogue()
     # Test only the K1 constituent at about 1.002738 cycles per day.
@@ -99,12 +99,12 @@ def test_wdd_preset_includes_k1(monkeypatch):
     assert np.any(k1)
     monkeypatch.setattr(t87, "_catalogue",
                         lambda: (args[k1], degree[k1], coefficients[k1]))
-    _, prediction = t87.earth_tides_tsoft(
+    _, prediction = t87.tamura87(
         lat=45, lon=7, z=0,
         start="2026-10-20T00:00:00",
         end="2026-10-20T23:00:00",
         step=3600,
-        wavegroups="tsoft_wdd",
+        wavegroups="wdd",
         unit="mGal")
     assert np.all(np.isfinite(prediction))
     assert np.ptp(prediction) > 0.02  # K1 spans tens of microGal.
