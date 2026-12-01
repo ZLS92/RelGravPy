@@ -201,8 +201,13 @@ def _polyhedral_gz(prisms, densities, observation, radius):
     dx = prisms[:,1] - prisms[:,0]
     dy = prisms[:,3] - prisms[:,2]
     dz = prisms[:,5] - prisms[:,4]
-    if np.any(dx <= 0) or np.any(dy <= 0) or np.any(dz <= 0):
-        raise ValueError("Terrain polyhedra must have positive dimensions.")
+    if np.any(dx <= 0) or np.any(dy <= 0) or np.any(dz < 0):
+        raise ValueError("Terrain polyhedra must have positive horizontal dimensions and non-negative height.")
+    nonzero = dz != 0
+    prisms, densities = prisms[nonzero], densities[nonzero]
+    dx, dy, dz = dx[nonzero], dy[nonzero], dz[nonzero]
+    if not len(prisms):
+        return 0.0
     centroids = np.column_stack((
         (prisms[:,0] + prisms[:,1])/2,
         (prisms[:,2] + prisms[:,3])/2,
@@ -326,8 +331,8 @@ def _bridge_mesh(cell, near_prisms, side, radius, tol=1e-6):
             continue
         a, b = max(float(a), v0), min(float(b), v1)
         if b - a > tol:
-            if p[5] <= p[4]:
-                raise ValueError("Nagy prism height must be positive.")
+            if p[5] < p[4]:
+                raise ValueError("Nagy prism height must be non-negative.")
             segments.append((a, b, float(p[4]), float(p[5])))
     segments.sort()
     if not segments or abs(segments[0][0] - v0) > tol or abs(
@@ -336,7 +341,9 @@ def _bridge_mesh(cell, near_prisms, side, radius, tol=1e-6):
     for left, right in zip(segments[:-1], segments[1:]):
         if abs(left[1] - right[0]) > tol:
             raise ValueError("R1 bridge has overlapping or missing near faces.")
-        if min(left[3], right[3]) <= max(left[2], right[2]):
+        overlap = min(left[3], right[3]) - max(left[2], right[2])
+        if (overlap < 0 or (overlap == 0 and
+                left[3] != left[2] and right[3] != right[2])):
             raise ValueError(
                 "R1 bridge near-prism height intervals are disjoint "
                 "within one material; cannot construct a valid connected "
@@ -483,6 +490,15 @@ def _corner_mesh(cell, near_prisms, radius, R1, tol=1e-6):
     elif idx == 2:     # SW corner: inner vertex is bottom NE
         indices[6:8] = [(1,2,5),(2,6,5)]     # east
         indices[8:10] = [(2,3,7),(2,7,6)]    # north
+    # A zero-height near prism contributes no mass, but its position still
+    # defines the pointed inner corner of a nonzero far transition cell.
+    # Collapse the coincident vertices and discard only degenerate facets.
+    if prism[5] < prism[4]:
+        raise ValueError("Nagy prism height must not be negative.")
+    if prism[5] == prism[4]:
+        indices = [tuple(idx if v == idx + 4 else v for v in face)
+                   for face in indices]
+        indices = [face for face in indices if len(set(face)) == 3]
     outward, volume = _outward_triangle_winding(vertices,indices)
     return vertices, [[3,*map(int,f)] for f in outward]
 
@@ -506,6 +522,10 @@ def _transition_polyhedral_gz(far_cells, far_density, near_prisms,
     nd = np.asarray(near_density,float).ravel()
     if len(far)!=len(fd) or len(near)!=len(nd):
         raise ValueError("Density array and cell count mismatch.")
+    if np.any(far[:,5] < far[:,4]) or np.any(near[:,5] < near[:,4]):
+        raise ValueError("Negative cell thickness is invalid.")
+    nonzero_far = far[:,5] != far[:,4]
+    far, fd = far[nonzero_far], fd[nonzero_far]
     tol=max(1e-6,abs(R1)*1e-10)
     total=0.
     ordinary=[]
@@ -538,9 +558,10 @@ def _transition_polyhedral_gz(far_cells, far_density, near_prisms,
                 # The original far cell is retained and integrated by
                 # the standard polyhedron solver instead of forcing a
                 # bridge that would smear one material into the other.
+                material_near = overlapping & (near[:,5] != near[:,4])
                 if (not np.any(overlapping) or
                         not np.all(np.isclose(
-                            nd[overlapping],density,rtol=0,atol=1e-8))):
+                            nd[material_near],density,rtol=0,atol=1e-8))):
                     ordinary.append(cell)
                     ordinary_density.append(density)
                     continue
@@ -573,9 +594,13 @@ def _transition_polyhedral_gz(far_cells, far_density, near_prisms,
                 select=(
                     (abs(near[:,1]-x)<tol if x>0 else abs(near[:,0]-x)<tol)
                     & (abs(near[:,3]-y)<tol if y>0 else abs(near[:,2]-y)<tol))
-                if (len(near[select])!=1 or
-                        not np.isclose(
-                            nd[select][0],density,rtol=0,atol=1e-8)):
+                matched = near[select]
+                if len(matched)!=1:
+                    ordinary.append(cell)
+                    ordinary_density.append(density)
+                    continue
+                if (matched[0,5] != matched[0,4] and
+                        not np.isclose(nd[select][0],density,rtol=0,atol=1e-8)):
                     ordinary.append(cell)
                     ordinary_density.append(density)
                     continue
@@ -1499,9 +1524,12 @@ def mesh_ls( Mx, My, Zc, msk=None, R1=None, R=R_wgs84, dc=2670, dw=1030, z_shift
     d = np.hstack( ( DA[IA].ravel(),
                      DB[IB].ravel() ) )
     
-    # Delete far field thin elements
+    # Far-field zero-volume cells have no gravitational effect. Preserve
+    # all positive thicknesses, including those below 0.1 m.
+    # Near-field zero-volume cells remain in the geometry for the R1 seam;
+    # they are excluded explicitly from gravitational summation in st_loop.
     if R1 is not None :
-        zero_h = np.abs( m[:,5] - m[:,4] ) < 0.1
+        zero_h = m[:,5] == m[:,4]
         m = m[ ~zero_h ]
         d = d[ ~zero_h ]
 
@@ -1631,9 +1659,12 @@ def mesh_sb(Mx, My, Zc, hst, msk=None, R1=None, dc=2670, dw=1030, z_shift=True, 
                      DC2[IC].ravel(),
                      DD[ID].ravel() ) )
 
-    # Delete far field thin elements
+    # Far-field zero-volume cells have no gravitational effect. Preserve
+    # all positive thicknesses, including those below 0.1 m.
+    # Near-field zero-volume cells remain in the geometry for the R1 seam;
+    # they are excluded explicitly from gravitational summation in st_loop.
     if R1 is not None :
-        zero_h = np.abs( m[:,5] - m[:,4] ) < 0.1
+        zero_h = m[:,5] == m[:,4]
         m = m[ ~zero_h ]
         d = d[ ~zero_h ]
     
@@ -1723,14 +1754,18 @@ def st_loop( constant_arg, iterable_arg ) :
     
     if prjcode_m is None : 
         prjcode_m = f'+proj=ortho +lon_0=0 +lat_0=0 +ellps=sphere +R={R}'
+    if np.any(pr1[0][:, 5] < pr1[0][:, 4]):
+        raise ValueError("Negative near-cell thickness is invalid.")
     if spherical_near:
         # Remove zero-volume compartments (e.g. no land above sea level).
         # The Nagy prism formula permits these; polyhedra do not.
-        finite_mass = (pr1[0][:, 5] - pr1[0][:, 4]) > 1e-10
+        finite_mass = (pr1[0][:, 5] - pr1[0][:, 4]) > 0
         bgc_near = _polyhedral_gz(pr1[0][finite_mass],
                                   pr1[1][finite_mass], st, R)
     else:
-        nag_near = gm.prism_grav(st, pr1[0], density=pr1[1])
+        finite_mass = pr1[0][:, 5] > pr1[0][:, 4]
+        nag_near = gm.prism_grav(st, pr1[0][finite_mass],
+                                 density=pr1[1][finite_mass])
         bgc_near = nag_near.gz()
 
     # xpt = np.concatenate( ( pr1[0][:,0], pr1[0][:,1] ) )
