@@ -544,8 +544,25 @@ def _transition_polyhedral_gz(far_cells, far_density, near_prisms,
                     ordinary.append(cell)
                     ordinary_density.append(density)
                     continue
-                vertices,facets=_bridge_mesh(
-                    cell,near[overlapping],side,radius,tol)
+                try:
+                    vertices,facets=_bridge_mesh(
+                        cell,near[overlapping],side,radius,tol)
+                except ValueError as exc:
+                    # Real coastal GDAL grids can contain zero-volume
+                    # compartments, or unsplit material contacts where a
+                    # conformal bridge is geometrically undefined. Keep
+                    # the original far cell, preserving its assigned
+                    # material and footprint without reporting it.
+                    if str(exc).startswith((
+                        'Nagy prism height must be positive.',
+                        'R1 bridge has incomplete Nagy prism face coverage.',
+                        'R1 bridge near-prism height intervals are disjoint',
+                        'R1 transition polyhedron has open/non-manifold edges.',
+                    )):
+                        ordinary.append(cell)
+                        ordinary_density.append(density)
+                        continue
+                    raise
             else:
                 # A corner uses the near rectangle only for geometry.
                 # Its material is whatever GDAL assigned to the far cell.
