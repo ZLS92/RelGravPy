@@ -557,6 +557,27 @@ It does NOT provide an independently accurate gravity truth, does
 NOT cover the full default 167 km outer radius, and does NOT certify
 an error of 0.05 mGal over real coastlines.
 
+## Central-cell elevation with `adjust_dtm=False`
+
+`bgc(..., adjust_dtm=False)` preserves the GDAL `Average` elevation of
+the central near-field cell, just as it does for the other cells. The
+observation elevation remains a separate input to the gravity calculation.
+`mesh_xyz()` no longer replaces the central cell with a point sample from
+the already resampled near-field raster. That sample depended on `gs1`
+and introduced an additional change in the local terrain model when the
+mesh resolution changed.
+
+With `adjust_dtm=True` and a supplied `z` other than the existing `9999`
+sentinel, the explicit central-cell adjustment is retained. Without a
+supplied elevation, the GDAL average is retained. The public `bgc()` default
+remains `adjust_dtm=False`; no resampling algorithm or station-type handling
+has changed.
+
+The real-DTM tables above record results **before** this central-cell fix.
+Removing the implicit overwrite corrects that behavior, but does not by
+itself establish convergence to 0.05 mGal. Regression tests cover land,
+sea-surface and seabed elevations, both adjustment modes, and the sentinel.
+
 ## Verification priorities before production
 
 **Primary benchmark**: `tests/benchmark_spherical_reference.py` computes

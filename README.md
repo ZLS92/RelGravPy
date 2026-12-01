@@ -135,15 +135,15 @@ calculation. No PyGTide installation or executable is required.
 ```python
 from relgravpy import grav_processing as gp
 
-utc, gravity_tide = gp.earth_tides_tsoft(
-    lat=45.5, lon=10.2, z=150,
+utc, gravity_tide = gp.earth_tides(
+    method="tamura87", lat=45.5, lon=10.2, z=150,
     start="2026-10-21T00:00:00",
     end="2026-10-22T00:00:00", step=3600,
     unit="uGal",
 )
 
 # Correction to ADD to an uncorrected gravimeter reading:
-to_add = gp.earth_tides_tsoft(45.5, 10.2, 150,
+to_add = gp.earth_tides(45.5, 10.2, 150, method="tamura87",
     DateTime="2026-10-21T10:00:00", correction=True)
 ```
 
@@ -157,7 +157,7 @@ correction to add to uncorrected measurements is the **negative** effect.
 0.999853–1.000147 cycles/day the "K1" band; this is actually the
 **S1** band. The physical K1 wave is around **1.00274 cycles/day**
 and its omission previously led to underestimated diurnal tides.
-The `"tsoft_wdd"` preset now explicitly includes K1
+The `"wdd"` preset now explicitly includes K1
 (1.001825–1.003651 cycles/day) with the theoretical WDD factor
 1.13448. This correction is necessary for physically meaningful
 predictions and agrees with TSoft's historical K1 bug notice.
@@ -170,9 +170,9 @@ preset, which retains their distinct amplitude factors and phase leads
 (frequency in cycles/day):
 
 ```python
-tide = gp.earth_tides_tsoft(
-    45.5, 10.2, 150, DateTime="2026-10-21T10:00:00",
-    wavegroups="tsoft_wdd", unit="nm/s2"
+tide = gp.earth_tides(
+    45.5, 10.2, 150, method="tamura87", DateTime="2026-10-21T10:00:00",
+    wavegroups="wdd", unit="nm/s2"
 )
 ```
 
@@ -186,8 +186,8 @@ groups = [
     [1.719381, 2.182843, 1.162, 0.0],
     [2.753244, 4.347615, 1.0736, 0.0],
 ]
-tide = gp.earth_tides_tsoft(
-    45.5, 10.2, 150, DateTime="2026-10-21T10:00:00",
+tide = gp.earth_tides(
+    45.5, 10.2, 150, method="tamura87", DateTime="2026-10-21T10:00:00",
     wavegroups=groups, unit="nm/s2",
 )
 ```
@@ -206,8 +206,7 @@ These figures demonstrate agreement with ETERNA using TSoft parameters,
 **not a direct TSoft output comparison**.
 
 The implementation does not include UT1−UTC from IERS, pole/LOD tides,
-ocean loading, or atmospheric loading. The previous `earth_tides()`
-Longman method is unchanged. Complete TSoft compatibility also depends
+ocean loading, or atmospheric loading. The unified `earth_tides()` interface defaults to Longman; select `method="tamura87"` for the harmonic model. Complete TSoft compatibility also depends
 on matching its tide parameter table and awaits a direct TSoft export.
 
 To compare against TSoft, export a CSV file with two columns,

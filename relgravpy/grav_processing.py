@@ -11,7 +11,7 @@ Created on Mon Sep 16 13:55:41 2019
 from collections import namedtuple
 from . import utils as utl
 from . import plot as lz_plot
-from .earth_tides_t87 import earth_tides_tsoft
+from . import et_tools as et
 # import lszpy.te_harmonica as te_hm
 
 
@@ -3676,304 +3676,83 @@ def grav_net_lsqadj(
     )
 
 # -----------------------------------------------------------------------------
-def earth_tides( lat, lon, z=0, DateTime=None,
-                 yy=None, mm=None, dd=None,
-                 h=None, m=None, s=None ,
-                 start=None, end=None, step=None,
-                 plot=False, save_file=False) :
+def earth_tides(lat, lon, z=0, DateTime=None,
+                yy=None, mm=None, dd=None, h=None, m=None, s=None,
+                start=None, end=None, step=None, plot=False, save_file=False,
+                *, method="longman", unit="mGal", correction=False,
+                delta=None, wavegroups=None):
+    """Compute solid-Earth gravity tides using Longman (1959) or Tamura (1987).
+
+    Coordinates are degrees (east-positive longitude) and height in metres.
+    UTC timestamps may be strings, datetime objects or numpy datetime64.
+    Naive timestamps are UTC. Scalars broadcast against arrays; matching
+    station and time arrays are evaluated elementwise, not as a Cartesian grid.
+    All scalar inputs return a float; arrays return a broadcast-shaped array.
+    A start/end/step range (seconds, no overshoot) returns (dates, values).
+    Output is positive-down gravity effect; correction=True reverses the sign.
+    Units: mGal (default), uGal, nm/s2.
+    Longman is the historical default; Tamura accepts delta and wavegroups.
     """
-    Compute the Earth tides at a given location and time using the Longman 1959 model.
-    The function can operate in two modes:
-    1) Single mode: compute tides for a single datetime specified by DateTime
-        or by separate date/time components (yy, mm, dd, h, m, s).
-    2) Range mode: compute tides for a range of datetimes specified by start, end, and step
-        (time step in seconds).
-
-    Parameters
-    ----------
-    lat : float
-        Latitude of the location (in degrees).
-    lon : float
-        Longitude of the location (in degrees).
-    z : float, default=0
-        Altitude of the location (in meters).
-    DateTime : array-like, optional
-        Datetime(s) for which to compute tides. Can be a single datetime or an array of datetimes.
-        Accepted formats: 'YYYY-MM-DD HH:MM:SS', numpy.datetime64, or python datetime objects.
-        Example: '2025-03-06 14:30:00' or numpy.datetime64('2025-03-06T14:30:00')
-        If not provided, yy, mm, dd, h, m, s must be specified.
-    yy, mm, dd, h, m, s : array-like, optional
-        Separate date and time components (integers or floats).
-        Example: yy=2025, mm=3, dd=6, h=14, m=30, s=0
-    start : str or datetime, optional
-        Start datetime for range mode (e.g., '2025-03-06T00:00:00').
-    end : str or datetime, optional
-        End datetime for range mode (e.g., '2025-03-06T23:59:59').
-    step : float, optional
-        Time step in seconds for range mode (e.g., 3600 for hourly).
-    plot : bool, default=False
-        If True, plot the computed tides over time.
-    save_file : str or bool, default=False
-        If a string, save the computed tides to a CSV file with this name.
-
-
-    Returns
-    -------
-    If range mode:
-        tuple of (numpy.ndarray, numpy.ndarray)
-            Array of datetimes and corresponding tides.
-    If single mode:
-        float or numpy.ndarray
-            Tides for the specified datetime(s).
-
-    Examples
-    --------
-    Single datetime using string:
-        >>> tides = earth_tides(lat=45.5, lon=10.2, DateTime='2025-03-06 14:30:00')
-
-    Single datetime using separate components:
-        >>> tides = earth_tides(lat=45.5, lon=10.2, yy=2025, mm=3, dd=6, h=14, m=30, s=0)
-
-    Multiple stations and datetimes:
-        >>> datetimes = ['2025-03-06 14:30:00', '2025-03-06 15:30:00']
-        >>> tides = earth_tides(lat=[45.5, 46.0], lon=[10.2, 10.5], DateTime=datetimes)
-
-    Range of datetimes (hourly for one day):
-        >>> datetimes, tides = earth_tides(lat=45.5, lon=10.2,
-        ...                                 start='2025-03-06T00:00:00',
-        ...                                 end='2025-03-06T23:00:00',
-        ...                                 step=3600)
-
-    N.B.
-    Tides are returned in units of mGal.
-    """
-
-    range_mode = (
-        start is not None and
-        end is not None and
-        step is not None
-    )
-
-    # ---------------- RANGE MODE ----------------
+    method = str(method).lower()
+    if method not in ("longman", "tamura87", "tamura"):
+        raise ValueError("method must be longman or tamura87")
+    if unit not in ("mGal", "uGal", "nm/s2"):
+        raise ValueError("unit must be mGal, uGal or nm/s2")
+    range_mode = any(v is not None for v in (start, end, step))
+    components = (yy, mm, dd, h, m, s)
     if range_mode:
-        if step <= 0:
-            raise ValueError("step must be > 0")
-
-        t0 = utl._parse_dt64(start)
-        t1 = utl._parse_dt64(end)
-
-        if t1 < t0:
-            raise ValueError("end must be >= start")
-
-        step_ns = int(round(float(step) * 1e9))
-        step = np.timedelta64(step_ns, "ns")
-
-        DateTime = np.arange(t0, t1 + step, step, dtype="datetime64[ns]")
-
-    # ---------------- SINGLE MODE ----------------
+        if DateTime is not None or any(v is not None for v in components) or any(v is None for v in (start,end,step)):
+            raise ValueError("Provide either DateTime, date components, or start/end/step")
+        if not np.isfinite(step) or step <= 0:
+            raise ValueError("step must be positive finite seconds")
+        nsec = int(round(step * 1e9))
+        a, b = et._utc(start), et._utc(end)
+        if nsec <= 0 or np.isnat(a) or np.isnat(b) or b < a:
+            raise ValueError("Invalid time range")
+        dates = np.arange(a, b + np.timedelta64(1,"ns"), np.timedelta64(nsec,"ns"))
+    elif DateTime is None:
+        if any(v is None for v in components[:3]):
+            raise ValueError("Provide DateTime or yy/mm/dd")
+        dates = utl.combine64(years=yy, months=mm, days=dd,
+                              hours=0 if h is None else h,
+                              minutes=0 if m is None else m,
+                              seconds=0 if s is None else s)
     else:
-        if DateTime is None:
-            DateTime = utl.combine64(
-                years=yy, months=mm, days=dd,
-                hours=h, minutes=m, seconds=s
-            )
-
-    # Normalize DateTime input to a python list of datetimes
-    if isinstance(DateTime, (np.ndarray, np.datetime64)):
-        DateTime_list = DateTime.tolist()
-        if not isinstance(DateTime_list, list):
-            DateTime_list = [DateTime_list]
+        if any(v is not None for v in components):
+            raise ValueError("Do not mix DateTime and date components")
+        dates = DateTime
+    raw = np.asarray(dates)
+    dates = np.array([et._utc(v) for v in raw.reshape(-1)], dtype="datetime64[ns]").reshape(raw.shape)
+    lat, lon, z, dates = np.broadcast_arrays(np.asarray(lat,float), np.asarray(lon,float), np.asarray(z,float), dates)
+    if np.any(np.isnat(dates)) or np.any(~np.isfinite(lat)) or np.any(np.abs(lat)>90) or np.any(~np.isfinite(lon)) or np.any(~np.isfinite(z)):
+        raise ValueError("Invalid coordinates or datetime")
+    if method == "longman":
+        if delta is not None or wavegroups is not None:
+            raise ValueError("delta and wavegroups are Tamura-only parameters")
+        tides = et.longman1959(lat, lon, z, dates)[2]
+        tides = np.asarray(tides) * {"mGal":1., "uGal":1000., "nm/s2":10000.}[unit]
+        if correction:
+            tides = -tides
     else:
-        DateTime_list = list(DateTime)
-
-    # Convert inputs to numpy arrays of the same length
-    lat = np.full(np.size(DateTime), lat, dtype=float)
-    lon = np.full(np.size(DateTime), lon, dtype=float)
-    z   = np.full(np.size(DateTime), z,   dtype=float)
-
-    tides = np.full(lat.shape, np.nan, dtype=float)
-
-    for i in range(tides.size):
-        tides[i] = LongmanTides(lat[i], lon[i], z[i], DateTime_list[i])[2]
-
-    # --------------- PLOT ----------------
+        tides = np.asarray(et.tamura87(lat, lon, z, dates, delta=1.16 if delta is None else delta,
+                                      wavegroups=wavegroups, unit=unit, correction=correction))
     if plot:
-        plt.figure(figsize=(10, 6))
-        plt.plot(DateTime, tides, 'o-', label='Earth Tides')
-        plt.xlabel('DateTime')
-        plt.ylabel('Tide (mGal)')
+        plt.figure(figsize=(10,6))
+        plt.plot(dates.ravel(), tides.ravel(), "o-", label=method)
+        plt.xlabel("UTC")
+        plt.ylabel(f"Tide ({unit})")
         plt.grid(True)
         plt.legend()
-        plt.gcf().autofmt_xdate(rotation=45, ha='right')
-        plt.gcf().tight_layout()
-
-    # -------------- SAVE FILE ----------------
+        plt.gcf().autofmt_xdate()
+        plt.tight_layout()
     if save_file:
-        with open(save_file, 'w') as f:
-            f.write(f"{'Lon':>12} {'Lat':>12} {'DateTime':>25} {'Tide_mGal':>8}\n")
-            for lon_val, lat_val, dt, tide in zip(lon, lat, DateTime, tides):
-                f.write(f"{lon_val:12.6f} {lat_val:12.6f} {str(dt):>25} {tide:8.4f}\n")
-        f.close()
-
-    # ---------------- RETURN ----------------
+        with open(save_file,"w") as f:
+            f.write(f"Lon Lat DateTime Tide_{unit}\n")
+            for lo,la,epoch,value in zip(lon.ravel(),lat.ravel(),dates.ravel(),tides.ravel()):
+                f.write(f"{lo:.6f} {la:.6f} {epoch} {value:.8f}\n")
     if range_mode:
-        return np.array(DateTime, dtype="datetime64[ns]"), tides
-
-    if len(tides) == 1:
-        return tides[0]
-
-    return tides
-
-# -----------------------------------------------------------------------------
-def LongmanTides(lat, lon, alt, time):
-    """
-    Solve the tide model according to Longman 1959.
-    Given the location and datetime object, computes the current
-    gravitational tide and associated quantities. Latitude and longitude
-    and in the traditional decimal notation, altitude is in meters, time
-    is a datetime object.
-    Parameters
-    ----------
-    lat : float
-        latitude (in degrees)
-    lon : float
-        longitude (in degrees)
-    alt : float
-        altitude (in meters)
-    time : datetime
-        time at which to solve the model
-    Returns
-    -------
-    float, float, float
-        lunar, solar, and total gravitational tides
-
-    ----------
-    References
-    This python class has been adapted from
-    the original pubblic code of John Leeman (2017)
-    LongmanTide.
-    The code was downloaded from the github repository:
-    https://github.com/jrleeman/LongmanTide.git at 2024-01-31
-    """
-    T, t0 = utl.calculate_julian_century(time)
-
-    if t0 < 0:
-        t0 += 24.
-    if t0 >= 24:
-        t0 -= 24.
-
-    mu = 6.673e-8  # Newton's gravitational constant
-    M = 7.3537e25  # Mass of the moon in grams
-    S = 1.993e33  # Mass of the sun in grams
-    e = 0.05490  # Eccentricity of the moon's orbit
-    m = 0.074804  # Ratio of mean motion of the sun to that of the moon
-    # Mean distance between the centers of the earth and the moon
-    c = 3.84402e10
-    # Mean distance between centers of the earth and sun in cm
-    c1 = 1.495e13
-    h2 = 0.612  # Love parameter
-    k2 = 0.303  # Love parameter
-    a = 6.378270e8  # Earth's equitorial radius in cm
-    i = 0.08979719  # (i) Inclination of the moon's orbit to the ecliptic
-    # Inclination of the Earth's equator to the ecliptic 23.452 degrees
-    omega = np.radians(23.452)
-    # For some reason his lat/lon is defined with W as + and E as -
-    L = -1 * lon
-    lamb = np.radians(lat)  # (lambda) Latitude of point P
-    H = alt * 100.  # (H) Altitude above sea-level of point P in cm
-
-    # Lunar Calculations
-    # (s) Mean longitude of moon in its orbit reckoned
-    # from the referred equinox
-    s = (4.72000889397 + 8399.70927456 * T + 3.45575191895e-05 * T * T +
-            3.49065850399e-08 * T * T * T)
-    # (p) Mean longitude of lunar perigee
-    p = (5.83515162814 + 71.0180412089 * T + 0.000180108282532 * T * T +
-            1.74532925199e-07 * T * T * T)
-    # (h) Mean longitude of the sun
-    h = 4.88162798259 + 628.331950894 * T + 5.23598775598e-06 * T * T
-    # (N) Longitude of the moon's ascending node in its orbit
-    # reckoned from the referred equinox
-    N = (4.52360161181 - 33.757146295 * T + 3.6264063347e-05 * T * T +
-            3.39369576777e-08 * T * T * T)
-    # (I) Inclination of the moon's orbit to the equator
-    I = np.arccos(np.cos(omega)*np.cos(i) - np.sin(omega)*np.sin(i)*np.cos(N))
-    # (nu) Longitude in the celestial equator of its intersection
-    # A with the moon's orbit
-    nu = np.arcsin(np.sin(i)*np.sin(N)/np.sin(I))
-    # (t) Hour angle of mean sun measured west-ward from
-    # the place of observations
-    t = np.radians(15. * (t0 - 12) - L)
-
-    # (chi) right ascension of meridian of place of observations
-    # reckoned from A
-    chi = t + h - nu
-    # cos(alpha) where alpha is defined in eq. 15 and 16
-    cos_alpha = np.cos(N) * np.cos(nu) + np.sin(N) * np.sin(nu) * np.cos(omega)
-    # sin(alpha) where alpha is defined in eq. 15 and 16
-    sin_alpha = np.sin(omega) * np.sin(N) / np.sin(I)
-    # (alpha) alpha is defined in eq. 15 and 16
-    alpha = 2 * np.arctan(sin_alpha / (1 + cos_alpha))
-    # (xi) Longitude in the moon's orbit of its ascending
-    # intersection with the celestial equator
-    xi = N - alpha
-
-    # (sigma) Mean longitude of moon in radians in its orbit
-    # reckoned from A
-    sigma = s - xi
-    # (l) Longitude of moon in its orbit reckoned from its ascending
-    # intersection with the equator
-    l = (sigma + 2 * e * np.sin(s - p) + (5. / 4) * e * e * np.sin(2 * (s - p)) +
-            (15. / 4) * m * e * np.sin(s - 2 * h + p) + (11. / 8) *
-            m * m * np.sin(2 * (s - h)))
-
-    # Sun
-    # (p1) Mean longitude of solar perigee
-    p1 = (4.90822941839 + 0.0300025492114 * T + 7.85398163397e-06 *
-            T * T + 5.3329504922e-08 * T * T * T)
-    # (e1) Eccentricity of the Earth's orbit
-    e1 = 0.01675104 - 0.00004180 * T - 0.000000126 * T * T
-    # (chi1) right ascension of meridian of place of observations
-    # reckoned from the vernal equinox
-    chi1 = t + h
-    # (l1) Longitude of sun in the ecliptic reckoned from the
-    # vernal equinox
-    l1 = h + 2 * e1 * np.sin(h - p1)
-    # cosine(theta) Theta represents the zenith angle of the moon
-    cos_theta = (np.sin(lamb) * np.sin(I) * np.sin(l) + np.cos(lamb) * (np.cos(0.5 * I)**2
-                    * np.cos(l - chi) + np.sin(0.5 * I)**2 * np.cos(l + chi)))
-    # cosine(phi) Phi represents the zenith angle of the run
-    cos_phi = (np.sin(lamb) * np.sin(omega) * np.sin(l1) + np.cos(lamb) *
-                (np.cos(0.5 * omega)**2 * np.cos(l1 - chi1) +
-                np.sin(0.5 * omega)**2 * np.cos(l1 + chi1)))
-
-    # Distance
-    # (C) Distance parameter, equation 34
-    C = np.sqrt(1. / (1 + 0.006738 * np.sin(lamb)**2))
-    # (r) Distance from point P to the center of the Earth
-    r = C * a + H
-    # (a') Distance parameter, equation 31
-    aprime = 1. / (c * (1 - e * e))
-    # (a1') Distance parameter, equation 31
-    aprime1 = 1. / (c1 * (1 - e1 * e1))
-    # (d) Distance between centers of the Earth and the moon
-    d = (1. / ((1. / c) + aprime * e * np.cos(s - p) + aprime * e * e *
-            np.cos(2 * (s - p)) + (15. / 8) * aprime * m * e * np.cos(s - 2 * h + p)
-            + aprime * m * m * np.cos(2 * (s - h))))
-    # (D) Distance between centers of the Earth and the sun
-    D = 1. / ((1. / c1) + aprime1 * e1 * np.cos(h - p1))
-
-    # (gm) Vertical componet of tidal acceleration due to the moon
-    gm = ((mu * M * r / (d * d * d)) * (3 * cos_theta**2 - 1) + (3. / 2) *
-            (mu * M * r * r / (d * d * d * d)) *
-            (5 * cos_theta**3 - 3 * cos_theta))
-    # (gs) Vertical componet of tidal acceleration due to the sun
-    gs = mu * S * r / (D * D * D) * (3 * cos_phi**2 - 1)
-
-    love = (1 + h2 - 1.5 * k2)
-    g0 = - (gm + gs) * 1e3 * love
-
-    return gm * 1e3 * love, gs * 1e3 * love, g0
+        return dates, tides
+    return float(tides.item()) if tides.ndim == 0 else tides
 
 # -----------------------------------------------------------------------------
 def read_burris_file( file_path, fprint=False, **fprintargs ) :
@@ -5436,7 +5215,7 @@ from datetime import datetime, timedelta
 import numpy as np
 from datetime import datetime, timedelta
 
-def load_tsoft_chan(
+def load_tide_chan(
     file,
     year,
     sample_interval=1.0,

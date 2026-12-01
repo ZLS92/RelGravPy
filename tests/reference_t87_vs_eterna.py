@@ -4,7 +4,7 @@ This module is NOT imported by RelGravPy and the optional PyGTide
 installation is restricted to a separate CI validation environment.
 """
 import numpy as np
-from relgravpy.earth_tides_t87 import earth_tides_tsoft
+from relgravpy.et_tools import tamura87
 
 def run():
     import pygtide
@@ -20,7 +20,7 @@ def run():
     ref=df["Signal [nm/s**2]"].to_numpy(dtype=float)
     if not np.any(np.abs(ref)>1):
         raise RuntimeError("Reference engine returned zero tide")
-    got=earth_tides_tsoft(lat,lon,height,DateTime=times,
+    got=tamura87(lat,lon,height,DateTime=times,
                           unit="nm/s2",delta=1.0)
     d=got-ref
     print("First five rows (time, ETERNA, RelGravPy, difference):",flush=True)
@@ -35,8 +35,8 @@ def run():
         "T87 reference mismatch exceeds 0.1 nm/s2 (0.01 uGal)"
     )
     # Repeat with the published TSoft manual's WDD wave-group example.
-    from relgravpy.earth_tides_t87 import (
-        _catalogue, earth_tides_tsoft as predict_standalone,
+    from relgravpy.et_tools import (
+        _catalogue, tamura87 as predict_standalone,
     )
     # Reproduce the internal preset through one call, then hand the same
     # frequency bands and parameters to ETERNA as independent engine.
@@ -60,7 +60,7 @@ def run():
                tidalcompo=0,tidalpoten=4,poltidecor=0,lodtidecor=0)
     ref_wdd=pt.results()["Signal [nm/s**2]"].to_numpy(float)
     got_wdd=predict_standalone(lat,lon,height,DateTime=times,
-                               wavegroups="tsoft_wdd",unit="nm/s2")
+                               wavegroups="wdd",unit="nm/s2")
     d2=got_wdd-ref_wdd
     print("TSoft WDD preset RMSE [nm/s2]:",
           np.sqrt(np.mean(d2*d2)),flush=True)

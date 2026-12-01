@@ -1,7 +1,7 @@
 """Compare a TSoft theoretical gravity export with RelGravPy Tamura T87.
 
 Example (CSV contains UTC datetime and tide in nm/s^2):
-    python examples/compare_tsoft_t87.py tsoft.csv --lat 49.00937 \
+    python examples/compare_tide_t87.py tsoft.csv --lat 49.00937 \
         --lon 8.40444 --height 120 --wavegroups tsoft_wavegroups.txt
 
 CSV headers: utc,tsoft_nm_s2
@@ -12,10 +12,10 @@ import argparse
 import csv
 from pathlib import Path
 import numpy as np
-from relgravpy.grav_processing import earth_tides_tsoft
+from relgravpy.et_tools import tamura87
 
 
-def compare_tsoft(csv_path, lat, lon, height, wavegroups=None, plot=False):
+def compare_reference(csv_path, lat, lon, height, wavegroups=None, plot=False):
     times, observed = [], []
     with Path(csv_path).open(newline="") as f:
         for row in csv.DictReader(f):
@@ -28,7 +28,7 @@ def compare_tsoft(csv_path, lat, lon, height, wavegroups=None, plot=False):
     groups = None
     if wavegroups is not None:
         groups = np.loadtxt(wavegroups, usecols=(0,1,2,3), ndmin=2)
-    predicted = earth_tides_tsoft(lat,lon,height,DateTime=times,
+    predicted = tamura87(lat,lon,height,DateTime=times,
                                   wavegroups=groups,unit="nm/s2")
     mask = np.isfinite(observed) & np.isfinite(predicted)
     if not np.any(mask):
@@ -69,4 +69,4 @@ if __name__ == "__main__":
     parser.add_argument("--plot",action="store_true")
     kwargs=vars(parser.parse_args())
     kwargs["csv_path"]=kwargs.pop("csv_path")
-    compare_tsoft(**kwargs)
+    compare_reference(**kwargs)

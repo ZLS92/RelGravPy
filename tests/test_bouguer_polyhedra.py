@@ -59,9 +59,75 @@ BC = _load_numerical_subset(
      "adj_mesh", "_bgc_terrain_features", "_bgc_station_terrain_features",
      "_bgc_mesh_error_proxy", "optimize_bgc_mesh",
      "_refine_interface_cells", "_refine_far_interface",
-     "_refine_near_interface"},
+     "_refine_near_interface", "mesh_xyz"},
     gm=GM,
 )
+
+
+@pytest.mark.parametrize("cell_height,point_sample,station_height,sea_mask", [
+    pytest.param(190., 169., 214., 0., id="land"),
+    pytest.param(-900., -850., 0., 1., id="sea-surface"),
+    pytest.param(-1268., -1250., -1270., 1., id="seafloor"),
+])
+@pytest.mark.parametrize("adjust_dtm,use_station_height", [
+    pytest.param(False, True, id="preserve-gdal-average"),
+    pytest.param(True, True, id="explicit-adjustment"),
+    pytest.param(True, False, id="missing-station-height"),
+])
+def test_mesh_xyz_central_height_requires_explicit_adjustment(
+        monkeypatch, cell_height, point_sample, station_height, sea_mask,
+        adjust_dtm, use_station_height):
+    """The raster cell mean must not be replaced by a point sample implicitly."""
+    near = cell_height + np.arange(9, dtype=float).reshape(3, 3) - 4.
+    far = np.full((3, 3), cell_height / 2.)
+    mask = np.full((3, 3), sea_mask)
+
+    def raster(values, name):
+        bands = {
+            index: types.SimpleNamespace(
+                ReadAsArray=lambda data=data: data.copy(),
+                GetNoDataValue=lambda: -32768.,
+            )
+            for index, data in ((1, values), (2, mask))
+        }
+        return types.SimpleNamespace(
+            RasterCount=2, GetRasterBand=bands.__getitem__,
+            GetDescription=lambda: name,
+        )
+
+    rasters = {"near": raster(near, "near.tif"),
+               "far": raster(far, "far.tif")}
+    average = object()
+
+    def warp(source, **kwargs):
+        assert kwargs["method"] is average
+        assert (kwargs["width"], kwargs["height"]) == (3, 3)
+        return rasters[source]
+
+    monkeypatch.setattr(BC, "rt", types.SimpleNamespace(
+        raster_warp=warp,
+        xy2rasterVal=lambda *args, **kwargs: (point_sample, None, None),
+    ), raising=False)
+    monkeypatch.setattr(BC, "gdal", types.SimpleNamespace(
+        GRA_Average=average), raising=False)
+    monkeypatch.setattr(BC, "utl", types.SimpleNamespace(
+        prjxy=lambda *args: (0., 0.)), raising=False)
+    monkeypatch.setattr(BC, "os", types.SimpleNamespace(
+        remove=lambda path: None), raising=False)
+
+    z = station_height if use_station_height else 9999
+    _, _, heights, masks = BC.mesh_xyz(
+        15.27, 37.85, 150, 450, 100, 300, "near", "far", z=z,
+        adjust_mesh=False, adjust_dtm=adjust_dtm,
+    )
+
+    expected_near = np.flipud(near).copy()
+    if adjust_dtm and use_station_height:
+        expected_near[1, 1] = station_height
+    np.testing.assert_array_equal(heights[0], expected_near)
+    np.testing.assert_array_equal(heights[1], np.flipud(far))
+    np.testing.assert_array_equal(masks[0], np.flipud(mask))
+    np.testing.assert_array_equal(masks[1], np.flipud(mask))
 
 
 def test_curved_vertices_follow_reference_sphere():

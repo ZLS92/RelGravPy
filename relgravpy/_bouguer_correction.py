@@ -1268,6 +1268,8 @@ def mesh_xyz( x, y, R1, R2, gs1, gs2, dtm1, dtm2, st_num=0, z=9999,
               plot=None, vmin=None, vmax=None, adjust_dtm=True ) :
     """
     Creates the near-field and far-field array starting from a central point (x,y). 
+    With adjust_dtm=False, keep the GDAL average in every cell, including
+    the centre. Only an explicit adjustment with a supplied z overrides it.
     Returns:
     Mx = lon. of elements borders
     My = lat. of elements borders
@@ -1279,8 +1281,6 @@ def mesh_xyz( x, y, R1, R2, gs1, gs2, dtm1, dtm2, st_num=0, z=9999,
     if prjcode_m is None:
         prjcode_m = f'+proj=ortho +lat_0={y} +lon_0={x} +ellps=sphere +R={R}'
     xm, ym = utl.prjxy( prjcode_in, prjcode_m, x, y ) # metric coordinates
-    
-    r_val = rt.xy2rasterVal( dtm1, x, y, prjcode=prjcode_in, close=False )[0]
     
     # Adjust mesh borders and step2 to prevent overlapping or gaps between near 
     # and far field     
@@ -1303,11 +1303,9 @@ def mesh_xyz( x, y, R1, R2, gs1, gs2, dtm1, dtm2, st_num=0, z=9999,
     Zc1 = np.flipud( dtm1m.GetRasterBand(1).ReadAsArray() ) # elevetion grid [m]
     cpx = Zc1.shape[0] // 2  # centre cell in an odd-size near grid 
     
-    # dtm station height ------------------------------------------------------
+    # Preserve the GDAL cell average unless explicitly adjusting to z.
     if ( z != 9999 ) and ( adjust_dtm == True )  : 
          Zc1[cpx, cpx] = z 
-    else :
-         Zc1[cpx, cpx] = r_val
     
     if dtm1m.RasterCount == 2 :
         msk1 = np.round( np.flipud( dtm1m.GetRasterBand(2).ReadAsArray() ) )

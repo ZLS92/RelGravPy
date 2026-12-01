@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/bouguer-polyhedral-curvature
+      - main
     paths:
       - 'relgravpy/_bouguer_correction.py'
       - 'relgravpy/grav_modelling.py'
