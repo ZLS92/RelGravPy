@@ -79,3 +79,16 @@ jobs:
             pyproject.toml
           if-no-files-found: ignore
           retention-days: 1
+      - name: Fetch GDAL Python source for local real-DTM validation
+        if: always()
+        run: |
+          mkdir -p vendor_gdal_source
+          python -m pip download --no-deps --no-binary=:all: --no-build-isolation GDAL==3.10.3 -d vendor_gdal_source
+      - name: Save GDAL Python source distribution
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gdal-3p10p3-python-sdist
+          path: vendor_gdal_source/
+          if-no-files-found: warn
+          retention-days: 1
