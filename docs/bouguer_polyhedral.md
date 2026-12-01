@@ -498,6 +498,65 @@ generally conservative error predictor. The tuner remains intentionally
 lightweight; the expensive independent forward-model comparison runs
 only as an offline validation benchmark, not inside `bgc()`.
 
+## 1 December 2026: real Mediterranean DTM / GSHHS coast test
+
+A separate local test used the user-supplied real
+`Medit_SRTM15Plus.tif` (EPSG:4326, 15 arc-second topobathymetry) and
+`Coastline_ply_GSHHS_full.shp` (EPSG:4326). A small **geographic crop**
+of both source layers around the Gulf of Trieste was used only to reduce
+I/O; no computational terrain or bathymetry cell was subdivided at the
+coastline. Both original files remained unchanged.
+
+The actual high-level `bgc()` with the native `osgeo.gdal` raster
+preprocessing, polygon-to-mask rasterization, two-resolution grids,
+Nagy near prisms, R1 transition and curved far polyhedra was run at four
+stations: land at (13.770, 45.650), land at (13.765, 45.605), sea surface
+at (13.650, 45.660) and sea floor at (13.700, 45.620). Native DTM
+values at those points were +27 m, +25 m, -22.51 m, -22.64 m.
+`R1=3000 m`, `R2=10200 m`, `R3=None` were held constant; all steps
+were even integer metres and all radii aligned exactly.
+
+**Previously untested failure:** real coastal rasterization produced
+near-field zero-thickness compartments and incomplete vertical face
+coverage. `_bridge_mesh()` rejected these with
+`Nagy prism height must be positive` or
+`R1 bridge has incomplete Nagy prism face coverage`. A constrained
+fallback now retains the original GDAL-classified far cell at the
+affected R1 position, without modifying its density/footprint or
+emitting coastline warnings. Dedicated zero-thickness and incomplete
+coverage unit tests were added, yielding **181 passing Bouguer tests**.
+
+Actual top-level `bgc()` mass effects [mGal], default
+`adjust_dtm=False`:
+
+| gs1 / gs2 [m] | Trieste land | Muggia land | Sea surface | Seabed |
+|---|---:|---:|---:|---:|
+| 400 / 1200 | +1.75396 | +1.45783 | -1.58513 | -1.03154 |
+| 240 / 400 | +2.06641 | +2.30147 | -1.58531 | -1.03358 |
+| 80 / 240 | +1.67477 | +2.31328 | -1.58555 | -1.03033 |
+| 48 / 80 | +1.12490 | +2.31038 | -1.58566 | -1.03352 |
+
+The full four-station run took approximately 0.4, 0.6, 1.2 and 4.0 s
+respectively (including preprocessing) on the local test machine.
+The marine cases are stable under refinement. **The land cases,
+especially the near-coast Trieste station, are NOT grid-converged** at
+the requested 0.05 mGal level. This is a material limitation of the
+current real-DTM workflow, not an accepted accuracy result.
+
+As a diagnostic, `adjust_dtm=True` changed the land results noticeably:
+for 400 / 1200 the Trieste/Muggia effects became +2.46613/+2.38442
+mGal, and for 80 / 240 became +2.31434/+2.31328 mGal.
+Elevation consistency at the station and repeated GDAL resampling of
+fine terrain and categorical sea/land masks warrant investigation.
+A change to the `adjust_dtm` default or to mask interpolation should
+**not** be made until independently validated.
+
+The test verifies functional numerical execution, both materials,
+station types, raster-mask presence, finite values, and output files.
+It does NOT provide an independently accurate gravity truth, does
+NOT cover the full default 167 km outer radius, and does NOT certify
+an error of 0.05 mGal over real coastlines.
+
 ## Verification priorities before production
 
 **Primary benchmark**: `tests/benchmark_spherical_reference.py` computes
