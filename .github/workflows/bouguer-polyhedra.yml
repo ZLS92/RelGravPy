@@ -83,7 +83,13 @@ jobs:
         if: always()
         run: |
           mkdir -p vendor_gdal_source
-          python -m pip download --no-deps --no-binary=:all: --no-build-isolation GDAL==3.10.3 -d vendor_gdal_source
+          python - <<'PY'
+          import json,urllib.request,pathlib
+          meta=json.load(urllib.request.urlopen('https://pypi.org/pypi/GDAL/3.10.3/json'))
+          pkg=next(x for x in meta['urls'] if x['filename'].endswith('.tar.gz'))
+          urllib.request.urlretrieve(pkg['url'], 'vendor_gdal_source/gdal-3.10.3.tar.gz')
+          print('Downloaded',pkg['filename'])
+          PY
       - name: Save GDAL Python source distribution
         if: always()
         uses: actions/upload-artifact@v4
