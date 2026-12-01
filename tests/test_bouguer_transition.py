@@ -208,3 +208,20 @@ def test_bridge_is_internal_to_bouguer_correction():
     assert {"_outward_triangle_winding", "_bridge_mesh",
             "_corner_mesh", "_transition_polyhedral_gz"}.issubset(names)
     assert "tr._transition_polyhedral_gz" not in source
+
+@pytest.mark.parametrize("near", [
+    [[750.,1000.,-125.,125.,0.,0.]],     # zero-thickness GDAL compartment
+    [[750.,1000.,-125.,0.,0.,200.]],     # incomplete fine boundary coverage
+])
+def test_real_coastal_zero_volume_or_incomplete_near_keeps_far_cell(near):
+    """Coastline contact never changes an original classified far cell."""
+    far=np.array([[1000.,1375.,-125.,125.,0.,300.]])
+    near=np.asarray(near,float)
+    with warnings.catch_warnings():
+        warnings.simplefilter('error',RuntimeWarning)
+        contribution,original,density=TR._transition_polyhedral_gz(
+            far,[2670.],near,[2670.],
+            [0.,0.,320.],R,1000.)
+    assert contribution==0.
+    np.testing.assert_array_equal(original,far)
+    np.testing.assert_array_equal(density,[2670.])
