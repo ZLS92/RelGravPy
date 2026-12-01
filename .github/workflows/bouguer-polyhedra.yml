@@ -67,3 +67,15 @@ jobs:
         run: PYTHONPATH=tests:. python -u tests/benchmark_r1_conformal.py
       - name: Diagnose outer seam compatibility after mesh adjustment
         run: PYTHONPATH=tests:. python -u tests/diagnose_r1_outer_seam.py
+      - name: Save reproducible source snapshot for local real-DTM validation
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: relgravpy-experimental-source
+          path: |
+            relgravpy/
+            tests/
+            setup.py
+            pyproject.toml
+          if-no-files-found: ignore
+          retention-days: 1
