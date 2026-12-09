@@ -94,6 +94,21 @@ can still be flagged; inspect candidates before editing them.
 See [the spatial despiking guide](docs/spatial_despiking.md) for parameters,
 replacement safeguards, examples and the NumPy/SciPy-only import path.
 
+### Experimental classification and selective spatial filtering
+
+`grav_processing.spatial_classifier(x, y, anomaly, ...)` describes maxima and
+minima on regular projected grids using connected half-prominence regions.
+`grav_processing.spatial_filter(..., max_radius=5000)` calls the classifier,
+selects compact features, and reconstructs their regions with fixed exterior
+values. Both functions return the classification and diagnostic information;
+existing `despike_spatial` remains independent.
+
+The radius describes the observed field, not a physical source or a noise
+classification. Curvature reconstruction can move or introduce extrema, so
+inspect the difference and derivative maps. See the
+[spatial filter guide](docs/spatial_filter.md) for definitions, protections,
+input layouts, examples and limitations.
+
 ### Experimental station-overlap drift alignment
 
 `grav_drift_poly()` now offers an **opt-in** station-curve registration mode.
