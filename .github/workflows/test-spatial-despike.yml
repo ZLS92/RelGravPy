@@ -1,0 +1,35 @@
+name: Spatial despiking regression
+
+on:
+  push:
+    paths:
+      - 'relgravpy/_spatial_despike.py'
+      - 'relgravpy/grav_processing.py'
+      - 'tests/test_spatial_despike.py'
+      - '.github/workflows/test-spatial-despike.yml'
+  pull_request:
+    paths:
+      - 'relgravpy/_spatial_despike.py'
+      - 'relgravpy/grav_processing.py'
+      - 'tests/test_spatial_despike.py'
+      - '.github/workflows/test-spatial-despike.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-spatial-despike:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install numerical test dependencies
+        run: python -m pip install numpy scipy pytest
+      - name: Compile core and public API module
+        run: python -m py_compile relgravpy/_spatial_despike.py relgravpy/grav_processing.py
+      - name: Test selective screening and public API export
+        run: PYTHONPATH=. python -m pytest -q tests/test_spatial_despike.py

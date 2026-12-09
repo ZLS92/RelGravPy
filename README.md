@@ -81,6 +81,19 @@ conda activate relgravpy
 Per i notebook cartografici (basemap OSM, riproiezioni) l'ambiente include anche
 `contextily` e `pyproj`.
 
+### Isolated spatial anomaly screening
+
+`grav_processing.despike_spatial(x, y, anomaly, action="flag")` provides
+conservative two-scale, leave-one-out screening of isolated anomaly values.
+It can explicitly replace or remove accepted points, preserves unedited
+observations and returns row-aligned diagnostics. Coordinates must use
+consistent projected units. Groups, survey edges, duplicate locations and
+poorly supported points are retained. A true anomaly sampled at one point
+can still be flagged; inspect candidates before editing them.
+
+See [the spatial despiking guide](docs/spatial_despiking.md) for parameters,
+replacement safeguards, examples and the NumPy/SciPy-only import path.
+
 ### Experimental station-overlap drift alignment
 
 `grav_drift_poly()` now offers an **opt-in** station-curve registration mode.

@@ -12,6 +12,7 @@ from collections import namedtuple
 from . import utils as utl
 from . import plot as lz_plot
 from . import et_tools as et
+from ._spatial_despike import despike_spatial
 # import lszpy.te_harmonica as te_hm
 
 
