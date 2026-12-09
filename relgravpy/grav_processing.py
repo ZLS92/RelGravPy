@@ -13,6 +13,7 @@ from . import utils as utl
 from . import plot as lz_plot
 from . import et_tools as et
 from ._spatial_despike import despike_spatial
+from ._spatial_filter import spatial_classifier, spatial_filter
 # import lszpy.te_harmonica as te_hm
 
 
